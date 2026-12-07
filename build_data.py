@@ -282,6 +282,7 @@ def main():
     write("config", [{
         "primeira": CFG["temporada"]["primeira"], "dia_virada": VIRADA,
         "minimo_partidas": CFG["minimo_partidas"], "inscricao": CFG["inscricao"], "punicao": CFG["punicao"],
+        "premiacao": bool(CFG.get("premiacao", False)),
         "jogadores": list(CFG["players"]),
         "anuladas": sorted({reg[i]["n"] for i in anul if i in reg}),
     }])

@@ -26,6 +26,8 @@
     "dia_virada": 8
   },
   "minimo_partidas": 10,
+  "_premiacao": "false = premiação em dinheiro pausada (some do site). true = volta.",
+  "premiacao": false,
   "inscricao": 10,
   "punicao": 20,
   "_anuladas": "Números das partidas (ou ids) tiradas da contagem por queda de jogador etc. Ex.: [12, 37]. O número continua reservado.",

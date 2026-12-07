@@ -5,3 +5,5 @@ __pycache__/
 matches/flex.devkey.bak/
 out/enviado.json
 page/index.doc.json
+matches_geral/
+out/pesos-*.json

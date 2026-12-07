@@ -33,9 +33,22 @@ WEIGHTS_V1 = dict(WEIGHTS)
 WEIGHTS_V2 = {"kda": 0.8, "kp": 0.79, "dmg": 0.59, "taken": 0.15, "gold": 0.17, "cs": 0.11, "vision": 0.31, "deaths": -1.4, "win": 0.6, "lane_gold": 0.11, "lane_cs": 0.08, "lane_dmg": 0.2, "lane_vision": 0.0, "obj": 0.07, "takedowns": 0.03, "early_gold": 0.17, "early_xp": 0.22, "early_cs": 0.22}
 NOTA_V2_DESDE = "2026-11-13"
 
+# Nota v3 (a partir da temporada 2, 08/12/2026): equilibra as rotas com uma amostra geral de
+# jogadores do BR (ouro a esmeralda, fora do grupo) e acrescenta o papel de suporte/tanque e a virada:
+#   ajuda  = cura + escudo dados a aliados (fatia do time)
+#   cc     = tempo com inimigos presos (fatia do time)
+#   virada = bônus para quem ganhou estando atrás em ouro aos 15 min (vale para os 5 do time vencedor)
+# Ajustes em relação à v2: morte -1,4 -> -1,1 (a morte já pesa de novo dentro do KDA e punia demais quem se
+# arrisca ou se sacrifica), KDA 0,8 -> 0,7 e participação em abates 0,79 -> 0,5 (equilibra as rotas: o top
+# ficava prejudicado). Testado em 499 partidas de ouro a esmeralda do BR (calibrar_geral.py, simular_v3.py).
+WEIGHTS_V3 = {**WEIGHTS_V2, "deaths": -1.1, "kda": 0.7, "kp": 0.5, "ajuda": 0.1, "cc": 0.1, "virada": 0.2}
+NOTA_V3_DESDE = "2026-12-08"
+
 
 def pesos_para(dia_iso):
-    """Pesos da nota conforme o dia da partida (as partidas antigas mantêm a nota v1)."""
+    """Pesos da nota conforme o dia da partida (as partidas antigas mantêm a nota anterior)."""
+    if dia_iso >= NOTA_V3_DESDE:
+        return WEIGHTS_V3
     return WEIGHTS_V2 if dia_iso >= NOTA_V2_DESDE else WEIGHTS_V1
 
 
@@ -43,8 +56,23 @@ def _ch(p, k):
     return (p.get("challenges") or {}).get(k, 0) or 0
 
 
-def features(p, team, minutes, rival=None, tl=None):
+def _virada(p, team, enemy, tl):
+    """Quem ganhou estando atrás em ouro aos 15 min: 0 a ~0,3 (diferença / ouro total dos dois times)."""
+    if not (p.get("win") and tl and enemy):
+        return 0.0
+    try:
+        meu = sum(tl[x["puuid"]]["g15"] for x in team)
+        deles = sum(tl[x["puuid"]]["g15"] for x in enemy)
+    except KeyError:
+        return 0.0
+    return max(0.0, (deles - meu) / max(1, meu + deles))
+
+
+def features(p, team, minutes, rival=None, tl=None, enemy=None):
     tk = sum(x["kills"] for x in team) or 1
+    ajuda = lambda x: x.get("totalHealsOnTeammates", 0) + x.get("totalDamageShieldedOnTeammates", 0)
+    ta = sum(ajuda(x) for x in team) or 1
+    tc = sum(x.get("timeCCingOthers", 0) for x in team) or 1
     td = sum(x["totalDamageDealtToChampions"] for x in team) or 1
     tt = sum(x["totalDamageTaken"] + x["damageSelfMitigated"] for x in team) or 1
     to = sum(x.get("damageDealtToObjectives", 0) for x in team) or 1
@@ -72,6 +100,9 @@ def features(p, team, minutes, rival=None, tl=None):
         "early_gold": cedo("g15"),
         "early_xp": cedo("x15"),
         "early_cs": cedo("c10"),
+        "ajuda": ajuda(p) / ta,
+        "cc": p.get("timeCCingOthers", 0) / tc,
+        "virada": _virada(p, team, enemy, tl),
     }
 
 
@@ -88,7 +119,8 @@ def scores(match, weights=None):
     minutes = max(1, info["gameDuration"] / 60)
     ps = info["participants"]
     tl = match.get("_tl")  # resumo da linha do tempo, anexado por quem chama
-    feats = {p["puuid"]: features(p, [x for x in ps if x["teamId"] == p["teamId"]], minutes, rival_de(p, ps), tl)
+    feats = {p["puuid"]: features(p, [x for x in ps if x["teamId"] == p["teamId"]], minutes, rival_de(p, ps), tl,
+                                  [x for x in ps if x["teamId"] != p["teamId"]])
              for p in ps}
     out = {k: 0.0 for k in feats}
     for f, w in w_all.items():
